@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Детектор Очередей (Frontend)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <div class="container mx-auto px-4 py-8">
+        <header class="text-center mb-12">
+            <h1 class="text-4xl font-bold text-blue-600 mb-2">Система анализа очередей</h1>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <!-- Левая колонка: Загрузка -->
+            <div class="bg-white p-6 rounded-lg shadow-md">
+                <h2 class="text-xl font-semibold mb-4">Загрузить изображение</h2>
+                <div class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center" id="drop-area">
+                    <input type="file" id="file-input" class="hidden" accept="image/*">
+                    <label for="file-input" class="cursor-pointer">
+                        <div id="upload-placeholder">
+                            <div class="text-blue-500 mb-2">
+                                <svg class="w-12 h-12 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="12 4v16m8-8H4"></path>
+                                </svg>
+                            </div>
+                            <span class="text-gray-600">Нажмите или перетащите файл</span>
+                        </div>
+                        <img id="preview-img" class="hidden w-full max-h-64 object-contain rounded-lg shadow-sm" src="" alt="Предпросмотр">
+                    </label>
+                </div>
+                <div class="flex gap-2">
+                    <button id="upload-btn" class="flex-1 mt-4 bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition disabled:opacity-50" disabled>
+                        Анализировать
+                    </button>
+                </div>
+            </div>
+
+            <!-- Правая колонка: Результат -->
+            <div id="result-area" class="bg-white p-6 rounded-lg shadow-md hidden">
+                <h2 class="text-xl font-semibold mb-4">Результаты анализа</h2>
+                <div class="space-y-4">
+                    <div class="flex justify-between border-b pb-2">
+                        <span class="text-gray-600">Найдено людей:</span>
+                        <span id="person-count" class="font-bold text-blue-600 text-xl">0</span>
+                    </div>
+                    <div class="flex justify-between border-b pb-2">
+                        <span class="text-gray-600">Время ожидания:</span>
+                        <span id="wait-time" class="font-bold text-green-600 text-xl">0 мин</span>
+                    </div>
+                    <div>
+                        <p class="text-gray-600 mb-2">Размеченное фото:</p>
+                        <img id="result-img" class="w-full rounded-lg shadow-sm border" src="" alt="Результат">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- История -->
+        <div class="mt-12 bg-white p-6 rounded-lg shadow-md">
+            <h2 class="text-xl font-semibold mb-4">Последние 10 проверок (из API)</h2>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left">
+                    <thead>
+                        <tr class="border-b">
+                            <th class="py-2 px-4">Время</th>
+                            <th class="py-2 px-4">Кол-во людей</th>
+                            <th class="py-2 px-4">Ожидание (мин)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-body">
+                        <!-- Сюда добавятся данные через JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // АДРЕС ВАШЕГО API
+        const API_URL = "http://localhost:8000";
+
+        const fileInput = document.getElementById('file-input');
+        const uploadBtn = document.getElementById('upload-btn');
+        const dropArea = document.getElementById('drop-area');
+        const uploadPlaceholder = document.getElementById('upload-placeholder');
+        const previewImg = document.getElementById('preview-img');
+        const resultArea = document.getElementById('result-area');
+        const personCountSpan = document.getElementById('person-count');
+        const waitTimeSpan = document.getElementById('wait-time');
+        const resultImg = document.getElementById('result-img');
+        const historyBody = document.getElementById('history-body');
+
+        // Обработка Drag and Drop
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropArea.addEventListener(eventName, preventDefaults, false);
+        });
+
+        function preventDefaults (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropArea.addEventListener(eventName, () => {
+                dropArea.classList.add('border-blue-500', 'bg-blue-50');
+            }, false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropArea.addEventListener(eventName, () => {
+                dropArea.classList.remove('border-blue-500', 'bg-blue-50');
+            }, false);
+        });
+
+        dropArea.addEventListener('drop', handleDrop, false);
+
+        function handleDrop(e) {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            fileInput.files = files;
+            handleFileChange();
+        }
+
+        fileInput.addEventListener('change', handleFileChange);
+
+        function handleFileChange() {
+            const file = fileInput.files[0];
+            if (file) {
+                // Показ превью исходного изображения
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    previewImg.src = e.target.result;
+                    previewImg.classList.remove('hidden');
+                    uploadPlaceholder.classList.add('hidden');
+                };
+                reader.readAsDataURL(file);
+                uploadBtn.disabled = false;
+            } else {
+                previewImg.classList.add('hidden');
+                uploadPlaceholder.classList.remove('hidden');
+                uploadBtn.disabled = true;
+            }
+        }
+
+        async function fetchHistory() {
+            try {
+                const res = await fetch(`${API_URL}/history`);
+                const data = await res.json();
+                historyBody.innerHTML = data.map(item => `
+                    <tr class="border-b hover:bg-gray-50">
+                        <td class="py-2 px-4 text-sm text-gray-600">${new Date(item.timestamp).toLocaleString()}</td>
+                        <td class="py-2 px-4 font-semibold">${item.person_count}</td>
+                        <td class="py-2 px-4 text-green-600">${item.wait_time_minutes}</td>
+                    </tr>
+                `).join('');
+            } catch (err) {
+                console.error('Ошибка загрузки истории:', err);
+            }
+        }
+
+        uploadBtn.addEventListener('click', async () => {
+            const file = fileInput.files[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            uploadBtn.textContent = 'Обработка...';
+            uploadBtn.disabled = true;
+
+            try {
+                const response = await fetch(`${API_URL}/predict`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
+
+                personCountSpan.textContent = data.person_count;
+                waitTimeSpan.textContent = data.wait_time_minutes + ' мин';
+                resultImg.src = 'data:image/jpeg;base64,' + data.image_base64;
+                resultArea.classList.remove('hidden');
+                
+                await fetchHistory();
+            } catch (err) {
+                alert('Ошибка при анализе изображения. Убедитесь, что API запущено на ' + API_URL);
+            } finally {
+                uploadBtn.textContent = 'Анализировать';
+                uploadBtn.disabled = false;
+            }
+        });
+
+        fetchHistory();
+    </script>
+</body>
+</html>

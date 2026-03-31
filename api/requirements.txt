@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+ultralytics
+python-multipart
+opencv-python
+pillow
+numpy
+sqlalchemy
+jinja2
